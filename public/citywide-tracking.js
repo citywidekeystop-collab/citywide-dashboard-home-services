@@ -19,13 +19,19 @@
     if (chatgpt) {
       aiSource = 'chatgpt';
       sessionStorage.setItem('citywide_ai_source', aiSource);
-      gtag('event', 'citywide_ai_landing', { ai_source: aiSource, transport_type: 'beacon' });
+      trackAi('landing');
     } else {
       aiSource = sessionStorage.getItem('citywide_ai_source') === 'chatgpt' ? 'chatgpt' : '';
     }
   } catch (_) {}
   function trackAi(action) {
-    if (aiSource) gtag('event', 'citywide_ai_' + action, { ai_source: aiSource, transport_type: 'beacon' });
+    if (!aiSource) return;
+    gtag('event', 'citywide_ai_' + action, { ai_source: aiSource, transport_type: 'beacon' });
+    try {
+      var payload = JSON.stringify({source:'chatgpt',action:action});
+      var queued = navigator.sendBeacon && navigator.sendBeacon('/api/ai-engagement', new Blob([payload], {type:'application/json'}));
+      if (!queued) fetch('/api/ai-engagement', {method:'POST',headers:{'Content-Type':'application/json'},body:payload,keepalive:true}).catch(function(){});
+    } catch (_) {}
   }
 
   // Engagement events are not counted as completed calls or appointments.
