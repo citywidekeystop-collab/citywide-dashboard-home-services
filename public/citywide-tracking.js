@@ -9,21 +9,43 @@
     phone_conversion_number: '443-578-1686'
   });
 
+  // Attribute only recognizable AI referrals; never transmit raw URLs or form data.
+  var aiSource = '';
+  try {
+    var source = (new URLSearchParams(location.search).get('utm_source') || '').toLowerCase();
+    var host = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : '';
+    var chatgpt = ['chatgpt','chatgpt.com','chat.openai.com'].indexOf(source) !== -1 ||
+      host === 'chatgpt.com' || host.endsWith('.chatgpt.com') || host === 'chat.openai.com';
+    if (chatgpt) {
+      aiSource = 'chatgpt';
+      sessionStorage.setItem('citywide_ai_source', aiSource);
+      gtag('event', 'citywide_ai_landing', { ai_source: aiSource, transport_type: 'beacon' });
+    } else {
+      aiSource = sessionStorage.getItem('citywide_ai_source') === 'chatgpt' ? 'chatgpt' : '';
+    }
+  } catch (_) {}
+  function trackAi(action) {
+    if (aiSource) gtag('event', 'citywide_ai_' + action, { ai_source: aiSource, transport_type: 'beacon' });
+  }
+
   // Engagement events are not counted as completed calls or appointments.
   document.addEventListener('click', function (event) {
     var target = event.target.closest && event.target.closest('a,button');
     if (!target) return;
     if (target.matches('a[href^="tel:"]')) {
       gtag('event', 'citywide_phone_click', { transport_type: 'beacon' });
+      trackAi('phone_click');
     }
     if (target.matches('[data-booking-open],a[href*="book.stripe.com"]')) {
       gtag('event', 'citywide_booking_start', { transport_type: 'beacon' });
+      trackAi('booking_start');
     }
   });
 
   // AJAX quote forms dispatch this event only AFTER /api/citywide/quote succeeds.
   document.addEventListener('citywide:quote-submitted', function () {
     gtag('event', 'citywide_quote_submitted', { transport_type: 'beacon' });
+    trackAi('quote_submitted');
   });
 
   // Checkout was created successfully, but payment has not been completed.
