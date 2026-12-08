@@ -14,6 +14,32 @@ app.use(express.json());
 // Anonymous AI referral engagement telemetry; no customer details or raw URLs.
 let aiWindow = 0, aiCount = 0;
 const aiActions = new Set(["landing","phone_click","booking_start","quote_submitted"]);
+const aiTotals = Object.fromEntries([...aiActions].map(a => [a,0]));
+const aiStarted = new Date().toISOString();
+const aiDaily = new Map();
+const crypto = require("node:crypto");
+function aiDashboardAuth(req,res,next) {
+  res.set({"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"});
+  const secret = process.env.AI_ANALYTICS_PASSWORD;
+  if (!secret || secret.length < 16) return res.status(503).send("Private dashboard requires an owner-configured password.");
+  const auth = req.get("authorization") || "";
+  let decoded = "";
+  if (auth.startsWith("Basic ")) { try { decoded = Buffer.from(auth.slice(6),"base64").toString("utf8"); } catch (_) {} }
+  const hash = s => crypto.createHash("sha256").update(s).digest();
+  if (!crypto.timingSafeEqual(hash(decoded),hash("citywide:"+secret))) {
+    res.set("WWW-Authenticate",'Basic realm="Citywide Analytics", charset="UTF-8"');
+    return res.status(401).send("Owner login required.");
+  }
+  next();
+}
+app.get("/admin/ai-analytics", aiDashboardAuth, (req,res) => {
+  const labels = {landing:"ChatGPT referral visits",phone_click:"Phone clicks",booking_start:"Booking clicks",quote_submitted:"Quote submissions"};
+  const cards = [...aiActions].map(a=>'<article><small>'+labels[a]+'</small><strong>'+aiTotals[a]+'</strong></article>').join("");
+  const rows = [...aiDaily.entries()].reverse().map(([day,counts])=>'<tr><td>'+day+'</td>'+[...aiActions].map(a=>'<td>'+counts[a]+'</td>').join("")+'</tr>').join("");
+  res.set("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  res.type("html").send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>Citywide AI Analytics</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#12304c;font:16px system-ui}main{max-width:1050px;margin:auto;padding:28px}header{background:#07365c;color:white;padding:28px;border-radius:18px}h1{margin:8px 0}small{font-size:14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin:24px 0}article,section{background:white;border:1px solid #d9e3ed;border-radius:16px;padding:22px}article strong{display:block;font-size:42px;margin-top:10px}section{overflow:auto}table{width:100%;border-collapse:collapse;text-align:right}td,th{padding:12px;border-bottom:1px solid #d9e3ed;white-space:nowrap}td:first-child,th:first-child{text-align:left}p{line-height:1.6}a{color:#145b91}</style></head><body><main><header><small>CITYWIDE ROADSIDE LOCK &amp; KEY · PRIVATE OWNER REPORT</small><h1>AI customer analytics</h1><p>ChatGPT referral engagement · refreshes every minute</p></header><div class="grid">'+cards+'</div><section><h2>Daily activity (UTC)</h2><table><thead><tr><th>Date</th><th>Visits</th><th>Phone</th><th>Booking</th><th>Quotes</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">No events recorded since startup.</td></tr>')+'</tbody></table><p>Counting since '+aiStarted+'. These are event counts, not unique people or completed calls. Counts reset when the service restarts; older events may remain in Render logs. Referrals without recognizable attribution are not counted. Events are browser-reported and not independently verified sales.</p></section><p><a href="/admin/ai-analytics">Refresh report</a></p></main></body></html>');
+});
+
 app.post("/api/ai-engagement", (req, res) => {
   const allowedOrigins = ["https://citywidelockandkey.com","https://www.citywidelockandkey.com","https://citywide-dashboard-home-services.onrender.com"];
   if (!allowedOrigins.includes(req.get("origin"))) return res.sendStatus(403);
@@ -22,6 +48,11 @@ app.post("/api/ai-engagement", (req, res) => {
   const minute = Math.floor(Date.now() / 60000);
   if (minute !== aiWindow) { aiWindow = minute; aiCount = 0; }
   if (++aiCount > 120) return res.sendStatus(429);
+  aiTotals[action]++;
+  const day = new Date().toISOString().slice(0,10);
+  if (!aiDaily.has(day)) aiDaily.set(day,Object.fromEntries([...aiActions].map(a=>[a,0])));
+  aiDaily.get(day)[action]++;
+  while (aiDaily.size > 30) aiDaily.delete(aiDaily.keys().next().value);
   console.log(JSON.stringify({event:"citywide_ai_engagement",source:"chatgpt",action,at:new Date().toISOString()}));
   res.sendStatus(204);
 });
