@@ -26,7 +26,9 @@ function aiPrivateHeaders(res) {
 }
 function aiLoginPage(res,message,status=200) {
   aiPrivateHeaders(res);
-  return res.status(status).type("html").send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Citywide Analytics Login</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#12304c;font:16px system-ui;display:grid;min-height:100vh;place-items:center;padding:20px}main{background:white;border-radius:20px;padding:28px;width:100%;max-width:420px;box-shadow:0 12px 40px #12304c22}small{color:#456}input,button{display:block;width:100%;padding:14px;margin:8px 0 18px;border-radius:10px;border:1px solid #bac8d6;font:inherit}button{background:#07365c;color:white;font-weight:bold}p{line-height:1.5}</style></head><body><main><small>CITYWIDE ROADSIDE LOCK &amp; KEY</small><h1>AI Analytics</h1><p>'+message+'</p><form method="post" action="/admin/ai-analytics/login"><label>Owner password<input type="password" name="password" autocomplete="current-password" required maxlength="512"></label><button type="submit">Sign in</button></form></main></body></html>');
+  const csrf = crypto.randomBytes(32).toString("hex");
+  res.cookie("cw_ai_csrf",csrf,{httpOnly:true,secure:true,sameSite:"strict",path:aiBase,maxAge:600000});
+  return res.status(status).type("html").send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Citywide Analytics Login</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#12304c;font:16px system-ui;display:grid;min-height:100vh;place-items:center;padding:20px}main{background:white;border-radius:20px;padding:28px;width:100%;max-width:420px;box-shadow:0 12px 40px #12304c22}small{color:#456}input,button{display:block;width:100%;padding:14px;margin:8px 0 18px;border-radius:10px;border:1px solid #bac8d6;font:inherit}button{background:#07365c;color:white;font-weight:bold}p{line-height:1.5}</style></head><body><main><small>CITYWIDE ROADSIDE LOCK &amp; KEY</small><h1>AI Analytics</h1><p>'+message+'</p><form method="post" action="/admin/ai-analytics/login"><input type="hidden" name="csrf" value="'+csrf+'"><label>Owner password<input type="password" name="password" autocomplete="current-password" required maxlength="512"></label><button type="submit">Sign in</button></form></main></body></html>');
 }
 function aiDashboardAuth(req,res,next) {
   aiPrivateHeaders(res);
@@ -41,7 +43,10 @@ function aiDashboardAuth(req,res,next) {
 app.post(aiBase+"/login",express.urlencoded({extended:false,limit:"2kb"}),(req,res)=>{
   aiPrivateHeaders(res);
   const origin=req.get("origin");
-  if(origin && !["https://citywidelockandkey.com","https://www.citywidelockandkey.com","https://citywide-dashboard-home-services.onrender.com"].includes(origin)) return res.sendStatus(403);
+  if(origin && origin !== "null" && !["https://citywidelockandkey.com","https://www.citywidelockandkey.com","https://citywide-dashboard-home-services.onrender.com"].includes(origin)) return aiLoginPage(res,"Open the dashboard directly and try again.",403);
+  const csrfCookie=(req.get("cookie")||"").match(/(?:^|;\s*)cw_ai_csrf=([a-f0-9]{64})(?:;|$)/);
+  const csrfBody=req.body && req.body.csrf;
+  if(!csrfCookie || typeof csrfBody!=="string" || !/^[a-f0-9]{64}$/.test(csrfBody) || !crypto.timingSafeEqual(Buffer.from(csrfBody),Buffer.from(csrfCookie[1]))) return aiLoginPage(res,"Your login page expired or cookies are disabled. Please try again.",403);
   const secret=process.env.AI_ANALYTICS_PASSWORD;
   if(!secret||secret.length<16)return aiLoginPage(res,"Owner password configuration is incomplete.",503);
   const minute=Math.floor(Date.now()/60000);
