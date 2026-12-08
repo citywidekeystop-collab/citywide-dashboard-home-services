@@ -18,20 +18,45 @@ const aiTotals = Object.fromEntries([...aiActions].map(a => [a,0]));
 const aiStarted = new Date().toISOString();
 const aiDaily = new Map();
 const crypto = require("node:crypto");
-function aiDashboardAuth(req,res,next) {
-  res.set({"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"});
-  const secret = process.env.AI_ANALYTICS_PASSWORD;
-  if (!secret || secret.length < 16) return res.status(503).send("Private dashboard requires an owner-configured password.");
-  const auth = req.get("authorization") || "";
-  let decoded = "";
-  if (auth.startsWith("Basic ")) { try { decoded = Buffer.from(auth.slice(6),"base64").toString("utf8"); } catch (_) {} }
-  const hash = s => crypto.createHash("sha256").update(s).digest();
-  if (!crypto.timingSafeEqual(hash(decoded),hash("citywide:"+secret))) {
-    res.set("WWW-Authenticate",'Basic realm="Citywide Analytics", charset="UTF-8"');
-    return res.status(401).send("Owner login required.");
-  }
-  next();
+const aiSessions = new Map();
+let aiLoginWindow=0, aiLoginCount=0;
+const aiBase="/admin/ai-analytics";
+function aiPrivateHeaders(res) {
+  res.set({"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
+function aiLoginPage(res,message,status=200) {
+  aiPrivateHeaders(res);
+  return res.status(status).type("html").send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Citywide Analytics Login</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#12304c;font:16px system-ui;display:grid;min-height:100vh;place-items:center;padding:20px}main{background:white;border-radius:20px;padding:28px;width:100%;max-width:420px;box-shadow:0 12px 40px #12304c22}small{color:#456}input,button{display:block;width:100%;padding:14px;margin:8px 0 18px;border-radius:10px;border:1px solid #bac8d6;font:inherit}button{background:#07365c;color:white;font-weight:bold}p{line-height:1.5}</style></head><body><main><small>CITYWIDE ROADSIDE LOCK &amp; KEY</small><h1>AI Analytics</h1><p>'+message+'</p><form method="post" action="/admin/ai-analytics/login"><label>Owner password<input type="password" name="password" autocomplete="current-password" required maxlength="512"></label><button type="submit">Sign in</button></form></main></body></html>');
+}
+function aiDashboardAuth(req,res,next) {
+  aiPrivateHeaders(res);
+  const secret=process.env.AI_ANALYTICS_PASSWORD;
+  if (!secret || secret.length<16) return aiLoginPage(res,"Owner password configuration is incomplete. Check the Render environment setting.",503);
+  const cookie=(req.get("cookie")||"").match(/(?:^|;\\s*)cw_ai_session=([a-f0-9]{64})(?:;|$)/);
+  const session=cookie&&aiSessions.get(cookie[1]);
+  const version=crypto.createHash("sha256").update(secret).digest("hex");
+  if(session&&session.expires>Date.now()&&session.version===version) return next();
+  return aiLoginPage(res,"Enter your existing private dashboard password.");
+}
+app.post(aiBase+"/login",express.urlencoded({extended:false,limit:"2kb"}),(req,res)=>{
+  aiPrivateHeaders(res);
+  const origin=req.get("origin");
+  if(origin && !["https://citywidelockandkey.com","https://www.citywidelockandkey.com","https://citywide-dashboard-home-services.onrender.com"].includes(origin)) return res.sendStatus(403);
+  const secret=process.env.AI_ANALYTICS_PASSWORD;
+  if(!secret||secret.length<16)return aiLoginPage(res,"Owner password configuration is incomplete.",503);
+  const minute=Math.floor(Date.now()/60000);
+  if(minute!==aiLoginWindow){aiLoginWindow=minute;aiLoginCount=0;}
+  if(++aiLoginCount>10)return aiLoginPage(res,"Too many attempts. Try again in a minute.",429);
+  const hash=s=>crypto.createHash("sha256").update(s).digest();
+  const password=typeof req.body.password==="string"?req.body.password:"";
+  if(!crypto.timingSafeEqual(hash(password),hash(secret)))return aiLoginPage(res,"Password incorrect. Please try again.",401);
+  for(const [key,val] of aiSessions)if(val.expires<=Date.now())aiSessions.delete(key);
+  if(aiSessions.size>=100)aiSessions.delete(aiSessions.keys().next().value);
+  const token=crypto.randomBytes(32).toString("hex");
+  aiSessions.set(token,{expires:Date.now()+8*3600000,version:hash(secret).toString("hex")});
+  res.cookie("cw_ai_session",token,{httpOnly:true,secure:true,sameSite:"strict",path:aiBase,maxAge:8*3600000});
+  res.redirect(303,aiBase);
+});
 app.get("/admin/ai-analytics", aiDashboardAuth, (req,res) => {
   const labels = {landing:"ChatGPT referral visits",phone_click:"Phone clicks",booking_start:"Booking clicks",quote_submitted:"Quote submissions"};
   const cards = [...aiActions].map(a=>'<article><small>'+labels[a]+'</small><strong>'+aiTotals[a]+'</strong></article>').join("");
