@@ -176,6 +176,25 @@ app.get(["/aberdeen-md-locksmith", "/fallston-md-locksmith"], (req, res) => {
 
 // City Pages
 app.get([
+"/locksmith-joppa-md",
+"/locksmith-fallston-md",
+"/locksmith-forest-hill-md",
+"/locksmith-belcamp-md",
+"/locksmith-riverside-md",
+"/locksmith-churchville-md",
+"/locksmith-jarrettsville-md",
+"/locksmith-white-hall-md",
+"/locksmith-darlington-md",
+"/locksmith-street-md",
+"/locksmith-perry-hall-md",
+"/locksmith-nottingham-md",
+"/locksmith-parkville-md",
+"/locksmith-white-marsh-md",
+"/locksmith-towson-md",
+"/locksmith-middle-river-md",
+"/locksmith-dundalk-md",
+"/locksmith-essex-md",
+"/locksmith-rosedale-md",
 "/locksmith-edgewood-md",
 "/locksmith-bel-air-md",
 "/locksmith-aberdeen-md",
@@ -194,7 +213,8 @@ app.get([
 const words = req.path.slice(1).split("-");
 const labels = {md: "MD", havre: "Havre", de: "de", grace: "Grace"};
 const title = words.map(word => labels[word] || word[0].toUpperCase() + word.slice(1)).join(" ");
-const description = `Citywide Roadside Lock & Key provides ${title} service. Call 443-578-1686 for mobile locksmith help, lockouts, rekeying and lock replacement.`;
+const locality = req.path.startsWith("/locksmith-") ? title.replace(/^Locksmith /, "").replace(/ MD$/, ", MD") : null;
+const description = locality ? `Mobile locksmith in ${locality}: car and house lockouts, car key replacement, rekeying, lock changes, smart lock installation, commercial locks and access control. Call 443-578-1686 to confirm availability and pricing.` : `Citywide Roadside Lock & Key provides ${title} service. Call 443-578-1686 for mobile locksmith help, lockouts, rekeying and lock replacement.`;
 const html = fs.readFileSync(path.join(__dirname, "public", "city.html"), "utf8")
 .replace("<title>Citywide Locksmith Service</title>", `<title>${title} | Citywide Roadside Lock & Key</title><meta name="description" content="${description}"><link rel="canonical" href="https://citywidelockandkey.com${req.path}">`)
 .replace('id="pageTitle">Citywide Locksmith Service', `id="pageTitle">${title}`)
