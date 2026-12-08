@@ -10,6 +10,22 @@ let bookings = [];
 // Stripe webhook must receive raw body before JSON parsing.
 require("./citywide-booking-routes")(app);
 app.use(express.json());
+ 
+// Anonymous AI referral engagement telemetry; no customer details or raw URLs.
+let aiWindow = 0, aiCount = 0;
+const aiActions = new Set(["landing","phone_click","booking_start","quote_submitted"]);
+app.post("/api/ai-engagement", (req, res) => {
+  const allowedOrigins = ["https://citywidelockandkey.com","https://www.citywidelockandkey.com","https://citywide-dashboard-home-services.onrender.com"];
+  if (!allowedOrigins.includes(req.get("origin"))) return res.sendStatus(403);
+  const action = req.body && req.body.action;
+  if (!aiActions.has(action) || req.body.source !== "chatgpt") return res.sendStatus(400);
+  const minute = Math.floor(Date.now() / 60000);
+  if (minute !== aiWindow) { aiWindow = minute; aiCount = 0; }
+  if (++aiCount > 120) return res.sendStatus(429);
+  console.log(JSON.stringify({event:"citywide_ai_engagement",source:"chatgpt",action,at:new Date().toISOString()}));
+  res.sendStatus(204);
+});
+
 
 // Bowie & Crofton $369 keypad installation booking; private notification flow.
 require("./citywide-keypad-booking")(app);
